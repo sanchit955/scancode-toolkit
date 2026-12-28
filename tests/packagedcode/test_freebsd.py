@@ -70,3 +70,53 @@ class TestFreeBSD(PackageTester):
             freebsd.CompactManifestHandler.parse(test_file)
         except saneyaml.YAMLError as e:
             assert 'while parsing a block node' in str(e)
+
+
+def parse_compact_manifest(content):
+    import tempfile
+    with tempfile.TemporaryDirectory() as test_dir:
+        location = os.path.join(test_dir, '+COMPACT_MANIFEST')
+        with open(location, 'w', encoding='utf-8') as test_file:
+            test_file.write(content)
+        return list(freebsd.CompactManifestHandler.parse(
+            location, package_only=True))
+
+
+class TestCompactManifestTypeVariations:
+    def test_scalar_licenses_is_a_single_license(self):
+        packages = parse_compact_manifest(
+            '{"name": "x", "version": "1.0", "licenselogic": "single",'
+            ' "licenses": "BSD2CLAUSE", "categories": ["devel"]}'
+        )
+        assert packages[0].extracted_license_statement == {
+            'licenses': ['BSD2CLAUSE'],
+            'licenselogic': 'single',
+        }
+
+    def test_scalar_categories_is_a_single_keyword(self):
+        packages = parse_compact_manifest(
+            '{"name": "x", "version": "1.0", "categories": "devel"}'
+        )
+        assert packages[0].keywords == ['devel']
+
+    def test_non_mapping_manifest_yields_no_package(self):
+        assert parse_compact_manifest('') == []
+        assert parse_compact_manifest('just a string') == []
+        assert parse_compact_manifest('- a\n- b\n') == []
+
+    def test_non_list_licenses_and_category_entries_are_ignored(self):
+        packages = parse_compact_manifest(
+            '{"name": "x", "licenses": {"BSD2CLAUSE": true},'
+            ' "categories": [{"name": "devel"}, "sysutils"]}'
+        )
+        assert packages[0].extracted_license_statement is None
+        assert packages[0].keywords == ['sysutils']
+
+    def test_non_string_fields_are_ignored(self):
+        packages = parse_compact_manifest(
+            '{"name": ["x"], "version": "1.0",'
+            ' "maintainer": ["a@example.com"], "origin": ["devel/x"]}'
+        )
+        assert packages[0].name is None
+        assert packages[0].parties == []
+        assert packages[0].code_view_url is None

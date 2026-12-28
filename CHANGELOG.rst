@@ -14,6 +14,11 @@ Next release
   https://github.com/aboutcode-org/scancode-toolkit/issues/3698
 
 
+- Fix FreeBSD +COMPACT_MANIFEST parsing for scalar licenses and
+  categories, which were split into single characters or stored as a
+  string, and for empty or non-mapping manifests, which crashed the
+  parser.
+
 v33.0.0 - 2026-10-30
 ------------------------
 

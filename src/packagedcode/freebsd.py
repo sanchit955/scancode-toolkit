@@ -53,12 +53,14 @@ class CompactManifestHandler(models.DatafileHandler):
 
     @classmethod
     def _parse(cls, yaml_data, package_only=False):
+        arch = yaml_data.get('arch')
+        origin = yaml_data.get('origin')
         package_data = models.PackageData(
             datasource_id=cls.datasource_id,
             type=cls.default_package_type,
             qualifiers=dict(
-                arch=yaml_data.get('arch'),
-                origin=yaml_data.get('origin'),
+                arch=arch if isinstance(arch, str) else None,
+                origin=origin if isinstance(origin, str) else None,
             )
         )
 
@@ -73,9 +75,19 @@ class CompactManifestHandler(models.DatafileHandler):
 
         for source, target in plain_fields:
             value = yaml_data.get(source)
-            if value:
+            if target == 'keywords':
                 if isinstance(value, str):
-                    value = value.strip()
+                    value = [value]
+                if isinstance(value, (list, tuple)):
+                    keywords = [
+                        keyword.strip() for keyword in value
+                        if isinstance(keyword, str) and keyword.strip()
+                    ]
+                    if keywords:
+                        package_data.keywords = keywords
+                continue
+            if isinstance(value, str):
+                value = value.strip()
                 if value:
                     setattr(package_data, target, value)
 
@@ -91,7 +103,7 @@ class CompactManifestHandler(models.DatafileHandler):
         for source, func in field_mappers:
             logger.debug('parse: %(source)r, %(func)r' % locals())
             value = yaml_data.get(source) or None
-            if value:
+            if isinstance(value, str):
                 func(value, package_data)
 
         # license_mapper needs multiple fields
@@ -115,6 +127,9 @@ class CompactManifestHandler(models.DatafileHandler):
         """
         with io.open(location, encoding='utf-8') as loc:
             yaml_data = saneyaml.load(loc)
+
+        if not isinstance(yaml_data, dict):
+            return
 
         yield cls._parse(yaml_data, package_only)
 
@@ -171,15 +186,24 @@ def license_mapper(freebsd_manifest, package):
     """
     licenses = freebsd_manifest.get('licenses')
 
-    if not licenses:
+    if isinstance(licenses, str):
+        licenses = [licenses]
+
+    if not isinstance(licenses, (list, tuple)):
+        return
+
+    lics = [
+        lic.strip() for lic in licenses
+        if isinstance(lic, str) and lic.strip()
+    ]
+    if not lics:
         return
 
     extracted_license_statement = {}
-    lics = [l.strip() for l in licenses if l and l.strip()]
     extracted_license_statement['licenses'] = lics
 
     license_logic = freebsd_manifest.get('licenselogic')
-    if license_logic:
+    if isinstance(license_logic, str) and license_logic:
         extracted_license_statement['licenselogic'] = license_logic
 
     package.extracted_license_statement = extracted_license_statement
